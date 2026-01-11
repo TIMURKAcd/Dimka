@@ -2165,17 +2165,10 @@ const CrashGame = () => {
   const checkResult = async (finalMult) => {
     if (!betId) return;
     
-    // Если результат уже получен в placeBet, не запрашиваем повторно
-    if (result) {
-      console.log('Result already processed in placeBet');
-      return;
-    }
-    
     try {
       const res = await api.post(`/games/crash/result/${betId}`, { final_multiplier: finalMult });
       if (res.data.success) {
-        // Баланс уже обновлен в placeBet, но на всякий случай обновим снова
-        updateBalance(res.data.balance);
+        // Баланс уже обновлен в placeBet, просто показываем результат
         setResult({
           status: res.data.status,
           crashPoint: res.data.crash_point,
