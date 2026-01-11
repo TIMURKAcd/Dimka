@@ -795,65 +795,7 @@ async def crash_bet(request: Request, user: dict = Depends(get_current_user)):
         "balance": user_data["balance"]
     }
 
-@api_router.post("/games/crash/result/{bet_id}")
-async def get_crash_result(bet_id: str, request: Request, user: dict = Depends(get_current_user)):
-    """Get crash result after game completes"""
-    crash_bet = await db.crash_bets.find_one({"id": bet_id, "user_id": user["id"]}, {"_id": 0})
-    if not crash_bet:
-        raise HTTPException(status_code=404, detail="Ставка не найдена")
-    
-    if crash_bet["status"] != "pending":
-        return {
-            "success": True,
-            "status": crash_bet["status"],
-            "crash_point": crash_bet["crash_point"],
-            "win": crash_bet.get("win", 0)
-        }
-    
-    # Simulate game completing (in reality, this would check round state)
-    data = await request.json()
-    final_multiplier = float(data.get("final_multiplier", 1.0))
-    
-    crash_point = crash_bet["crash_point"]
-    auto_cashout = crash_bet["auto_cashout"]
-    bet = crash_bet["bet"]
-    
-    # Determine if player won
-    is_win = crash_point >= auto_cashout
-    
-    if is_win:
-        win = round_money(bet * auto_cashout)
-        await db.users.update_one({"id": user["id"]}, {"$inc": {"balance": win}})
-        await db.crash_bets.update_one({"id": bet_id}, {"$set": {"status": "win", "win": win}})
-        await update_bank("crash", "win", win - bet, user)
-        
-        # Add to bets history
-        await db.bets.insert_one({
-            "id": str(uuid.uuid4()),
-            "user_id": user["id"],
-            "user_name": user["name"],
-            "game": "crash",
-            "bet": bet,
-            "multiplier": auto_cashout,
-            "win": win,
-            "created_at": datetime.now(timezone.utc).isoformat()
-        })
-    else:
-        win = 0
-        await db.crash_bets.update_one({"id": bet_id}, {"$set": {"status": "lose", "win": 0}})
-        await update_bank("crash", "lose", bet, user)
-        await calculate_raceback(user["id"], bet)
-    
-    user_data = await db.users.find_one({"id": user["id"]}, {"_id": 0, "balance": 1})
-    
-    return {
-        "success": True,
-        "status": "win" if is_win else "lose",
-        "crash_point": crash_point,
-        "auto_cashout": auto_cashout,
-        "win": win,
-        "balance": user_data["balance"]
-    }
+# Removed old result endpoint - now results are instant
 
 @api_router.get("/games/crash/history")
 async def get_crash_history():
