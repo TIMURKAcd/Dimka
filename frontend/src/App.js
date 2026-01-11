@@ -2200,6 +2200,47 @@ const CrashGame = () => {
     }
   };
 
+  const cashout = async () => {
+    if (!betId || cashedOut || crashed) return;
+    
+    setCashedOut(true);
+    
+    try {
+      const res = await api.post(`/games/crash/cashout/${betId}`, { 
+        multiplier: currentMult 
+      });
+      
+      if (res.data.success) {
+        // Обновляем баланс
+        updateBalance(res.data.balance);
+        
+        // Запрашиваем актуальный баланс
+        try {
+          const meRes = await api.get('/auth/me');
+          if (meRes.data.success) {
+            updateBalance(meRes.data.user.balance);
+          }
+        } catch (e) {
+          console.error('Failed to refresh user:', e);
+        }
+        
+        setResult({
+          status: 'cashed_out',
+          multiplier: res.data.multiplier,
+          win: res.data.win
+        });
+        
+        toast.success(`💰 Выигрыш: +${res.data.win.toFixed(2)}₽ (x${res.data.multiplier})`);
+      } else {
+        toast.error('Слишком поздно! Краш!');
+        setCashedOut(false);
+      }
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Ошибка');
+      setCashedOut(false);
+    }
+  };
+
   const checkResult = async (finalMult) => {
     if (!betId) return;
     
