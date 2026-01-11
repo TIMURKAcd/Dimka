@@ -1968,7 +1968,6 @@ const CrashGame = () => {
   const { user, updateBalance } = useAuth();
   const navigate = useNavigate();
   const [bet, setBet] = useState(10);
-  const [autoCashout, setAutoCashout] = useState(2.0);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [currentMult, setCurrentMult] = useState(1.0);
@@ -1977,6 +1976,8 @@ const CrashGame = () => {
   const [betId, setBetId] = useState(null);
   const [history, setHistory] = useState([]);
   const [countdown, setCountdown] = useState(3);
+  const [cashedOut, setCashedOut] = useState(false);
+  const [serverCrashPoint, setServerCrashPoint] = useState(null);
   
   // Critical: prevent multiple game loops
   const gameLoopRef = useRef(null);
