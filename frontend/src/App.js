@@ -1116,11 +1116,15 @@ const Wallet = () => {
         await api.post(`/payment/mock/complete/${res.data.payment_id}`);
         const me = await api.get('/auth/me');
         if (me.data.success) updateBalance(me.data.user.balance);
-        toast.success(`Баланс пополнен на ${amount}₽`);
-        fetchHistory();
+        
+        // Redirect to success page
+        navigate('/payment/success');
       }
     } catch (e) {
-      toast.error(e.response?.data?.detail || 'Ошибка');
+      const errorMsg = e.response?.data?.detail || 'Ошибка при обработке платежа';
+      toast.error(errorMsg);
+      // Redirect to failed page with error
+      navigate(`/payment/failed?error=${encodeURIComponent(errorMsg)}`);
     }
     setLoading(false);
   };
