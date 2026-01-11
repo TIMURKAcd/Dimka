@@ -305,13 +305,21 @@ const Home = () => {
 
       <div className="games-grid" data-testid="games-grid">
         {games.map(g => (
-          <div key={g.id} className="game-card" onClick={() => navigate(`/${g.id}`)} data-testid={`game-card-${g.id}`}>
+          <div 
+            key={g.id} 
+            className={`game-card ${g.comingSoon ? 'coming-soon' : ''}`} 
+            onClick={() => !g.comingSoon && navigate(`/${g.id}`)} 
+            data-testid={`game-card-${g.id}`}
+            style={{ cursor: g.comingSoon ? 'default' : 'pointer', opacity: g.comingSoon ? 0.7 : 1 }}
+          >
             <div className="game-icon" style={{ background: g.color }}>
               <i className={`fa-solid ${g.icon}`}></i>
             </div>
             <h3>{g.name}</h3>
             <p>{g.desc}</p>
-            <button className="btn-play">Играть</button>
+            <button className={`btn-play ${g.comingSoon ? 'disabled' : ''}`} disabled={g.comingSoon}>
+              {g.comingSoon ? 'Скоро' : 'Играть'}
+            </button>
           </div>
         ))}
       </div>
