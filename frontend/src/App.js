@@ -2170,16 +2170,18 @@ const CrashGame = () => {
     if (gamePhase !== 'betting') return toast.error('Дождитесь следующего раунда');
     
     setLoading(true);
+    setCashedOut(false);
     
     try {
-      const res = await api.post('/games/crash/bet', { bet, auto_cashout: autoCashout });
+      const res = await api.post('/games/crash/bet', { bet });
       if (res.data.success) {
         setBetId(res.data.bet_id);
+        setServerCrashPoint(res.data.crash_point);
         
-        // ✅ Обновляем баланс из ответа сервера
+        // Обновляем баланс (списана ставка)
         updateBalance(res.data.balance);
         
-        // ✅ ДОПОЛНИТЕЛЬНО: Запрашиваем актуального пользователя для точности
+        // Запрашиваем актуальный баланс
         try {
           const meRes = await api.get('/auth/me');
           if (meRes.data.success) {
@@ -2189,8 +2191,7 @@ const CrashGame = () => {
           console.error('Failed to refresh user:', e);
         }
         
-        // Только подтверждаем ставку, БЕЗ результата
-        toast.success('Ставка принята! Смотрите полёт...');
+        toast.success('Ставка принята! Нажмите "Забрать" во время полёта');
       }
     } catch (e) {
       toast.error(e.response?.data?.detail || 'Ошибка');
