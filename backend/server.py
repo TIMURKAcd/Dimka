@@ -705,18 +705,16 @@ async def wheel_play(request: Request, user: dict = Depends(get_current_user), _
 
 @api_router.post("/games/crash/bet")
 async def crash_bet(request: Request, user: dict = Depends(get_current_user)):
-    """Place a bet for crash game - instant game with immediate result"""
+    """Place a bet for crash game with server-side crash point"""
     data = await request.json()
     if user.get("is_ban"):
         raise HTTPException(status_code=403, detail="Ваш аккаунт заблокирован")
     
-    bet = min(float(data.get("bet", 10)), user["balance"], MAX_BET)
+    bet = min(float(data.get("bet", 10)), user["balance"], 10000)
     auto_cashout = float(data.get("auto_cashout", 2.0))
     
     if bet < 1:
         raise HTTPException(status_code=400, detail="Недостаточно средств")
-    if auto_cashout < 1.01 or auto_cashout > 1000:
-        raise HTTPException(status_code=400, detail="Множитель должен быть от 1.01 до 1000")
     
     # Deduct bet immediately
     await db.users.update_one({"id": user["id"]}, {"$inc": {"balance": -bet, "wager": -bet}})
@@ -743,14 +741,15 @@ async def crash_bet(request: Request, user: dict = Depends(get_current_user)):
         else:
             crash_point = round(random.uniform(1.0, max(1.2, auto_cashout - 0.2)), 2)
     
-    # Determine if player won (crash_point >= auto_cashout means win)
+    # Save bet to history - IMMEDIATELY determine result and give money if won
+    crash_bet_id = str(uuid.uuid4())
     is_win = crash_point >= auto_cashout
     
     if is_win:
+        # INSTANTLY credit money to balance when player wins
         win = round_money(bet * auto_cashout)
         await db.users.update_one({"id": user["id"]}, {"$inc": {"balance": win}})
         await update_bank("crash", "win", win - bet, user)
-        status = "win"
         
         # Add to bets history
         await db.bets.insert_one({
@@ -763,22 +762,21 @@ async def crash_bet(request: Request, user: dict = Depends(get_current_user)):
             "win": win,
             "created_at": datetime.now(timezone.utc).isoformat()
         })
+        status = "win"
     else:
         win = 0
+        status = "lose"
         await update_bank("crash", "lose", bet, user)
         await calculate_raceback(user["id"], bet)
-        status = "lose"
     
-    # Save to crash_bets for history
-    crash_bet_id = str(uuid.uuid4())
     await db.crash_bets.insert_one({
         "id": crash_bet_id,
         "user_id": user["id"],
         "bet": bet,
         "auto_cashout": auto_cashout,
         "crash_point": crash_point,
-        "win": win,
         "status": status,
+        "win": win,
         "created_at": datetime.now(timezone.utc).isoformat()
     })
     
@@ -788,14 +786,32 @@ async def crash_bet(request: Request, user: dict = Depends(get_current_user)):
     return {
         "success": True,
         "bet_id": crash_bet_id,
-        "status": status,
         "crash_point": crash_point,
         "auto_cashout": auto_cashout,
+        "status": status,
         "win": win,
-        "balance": user_data["balance"]
+        "balance": user_data["balance"],
+        "message": "Ставка принята! Смотрите анимацию..."
     }
 
-# Removed old result endpoint - now results are instant
+@api_router.post("/games/crash/result/{bet_id}")
+async def get_crash_result(bet_id: str, request: Request, user: dict = Depends(get_current_user)):
+    """Get crash result - now just returns the already calculated result"""
+    crash_bet = await db.crash_bets.find_one({"id": bet_id, "user_id": user["id"]}, {"_id": 0})
+    if not crash_bet:
+        raise HTTPException(status_code=404, detail="Ставка не найдена")
+    
+    # Money was already credited in /bet endpoint, just return the result
+    user_data = await db.users.find_one({"id": user["id"]}, {"_id": 0, "balance": 1})
+    
+    return {
+        "success": True,
+        "status": crash_bet["status"],
+        "crash_point": crash_bet["crash_point"],
+        "auto_cashout": crash_bet["auto_cashout"],
+        "win": crash_bet.get("win", 0),
+        "balance": user_data["balance"]
+    }
 
 @api_router.get("/games/crash/history")
 async def get_crash_history():
