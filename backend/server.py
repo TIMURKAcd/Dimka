@@ -1207,6 +1207,12 @@ async def claim_raceback(user: dict = Depends(get_current_user)):
     # Demo users cannot claim cashback
     if user.get("is_demo"):
         raise HTTPException(status_code=403, detail="Кешбэк недоступен в демо-режиме. Авторизуйтесь через Telegram.")
+    
+    # Check if user has deposit this month
+    has_deposit = await check_user_has_deposit_this_month(user["id"])
+    if not has_deposit:
+        raise HTTPException(status_code=400, detail="Для получения кешбэка необходим хотя бы один депозит за текущий месяц (минимум 150₽)")
+    
     if user["balance"] > 0:
         raise HTTPException(status_code=400, detail="Кешбэк доступен только при нулевом балансе")
     if user["raceback"] < 1:
