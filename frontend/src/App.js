@@ -2352,13 +2352,20 @@ const CrashGame = () => {
                   </>
                 )}
               </button>
+            ) : gamePhase === 'flying' && betId && !cashedOut && !crashed ? (
+              <button className="play-button cashout-button" onClick={cashout} data-testid="crash-cashout-btn">
+                <i className="fa-solid fa-hand-holding-dollar"></i>
+                Забрать {(bet * currentMult).toFixed(2)}₽
+              </button>
             ) : (
               <button className="play-button waiting" disabled data-testid="crash-play-btn">
                 {gamePhase === 'waiting' ? (
                   <><i className="fa-solid fa-clock"></i> Ожидание...</>
                 ) : gamePhase === 'crashed' ? (
                   <><i className="fa-solid fa-hourglass"></i> Следующий раунд...</>
-                ) : betId ? (
+                ) : cashedOut ? (
+                  <><i className="fa-solid fa-check-circle"></i> Выведено!</>
+                ) : betId && gamePhase === 'betting' ? (
                   <><i className="fa-solid fa-check-circle"></i> Ставка принята</>
                 ) : (
                   <><i className="fa-solid fa-rocket"></i> Игра идёт...</>
