@@ -2330,44 +2330,13 @@ const CrashGame = () => {
               </div>
             </div>
             
-            <div className="control-row">
-              <div className="control-group full-width">
-                <label>
-                  <i className="fa-solid fa-chart-line"></i> Автовывод
-                  <span className="autocashout-value">{autoCashout.toFixed(1)}x</span>
-                </label>
-                <input
-                  type="range"
-                  min="1.1"
-                  max="10"
-                  step="0.1"
-                  value={autoCashout}
-                  onChange={(e) => setAutoCashout(parseFloat(e.target.value))}
-                  disabled={gamePhase !== 'betting'}
-                  className="cashout-slider"
-                />
-                <div className="quick-cashout">
-                  {[1.5, 2, 3, 5, 10].map(x => (
-                    <button
-                      key={x}
-                      onClick={() => setAutoCashout(x)}
-                      disabled={gamePhase !== 'betting'}
-                      className={`quick-btn ${autoCashout === x ? 'active' : ''}`}
-                    >
-                      {x}x
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-            
             {result && (
               <div className={`game-result ${result.status}`}>
-                <i className={`fa-solid ${result.status === 'win' ? 'fa-trophy' : 'fa-xmark'}`}></i>
+                <i className={`fa-solid ${result.status === 'cashed_out' ? 'fa-trophy' : 'fa-xmark'}`}></i>
                 <span>
-                  {result.status === 'win' 
-                    ? `Выигрыш ${result.win.toFixed(2)}₽ (${autoCashout}x)` 
-                    : `Краш на ${result.crashPoint}x`}
+                  {result.status === 'cashed_out' 
+                    ? `Выигрыш ${result.win.toFixed(2)}₽ (x${result.multiplier})` 
+                    : `Краш! Вы проиграли ${bet}₽`}
                 </span>
               </div>
             )}
