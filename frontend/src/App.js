@@ -1964,8 +1964,6 @@ const Referral = () => {
 
 
 // Crash Game - Online mode with history
-// НОВЫЙ ПЕРЕРАБОТАННЫЙ КОМПОНЕНТ CRASH GAME
-
 const CrashGame = () => {
   const { user, updateBalance } = useAuth();
   const navigate = useNavigate();
@@ -1975,15 +1973,17 @@ const CrashGame = () => {
   const [result, setResult] = useState(null);
   const [currentMult, setCurrentMult] = useState(1.0);
   const [crashed, setCrashed] = useState(false);
-  const [gameActive, setGameActive] = useState(false);
+  const [gamePhase, setGamePhase] = useState('waiting');
+  const [betId, setBetId] = useState(null);
   const [history, setHistory] = useState([]);
-  const [serverCrashPoint, setServerCrashPoint] = useState(null);
-  const [hasWon, setHasWon] = useState(false);
+  const [countdown, setCountdown] = useState(3);
   
+  // Critical: prevent multiple game loops
+  const gameLoopRef = useRef(null);
   const animationRef = useRef(null);
-  const startTimeRef = useRef(null);
+  const isGameRunningRef = useRef(false);
 
-  // Fetch history
+  // Fetch real history from DB
   const fetchHistory = async () => {
     try {
       const res = await api.get('/games/crash/history');
@@ -1995,344 +1995,344 @@ const CrashGame = () => {
     }
   };
 
+  // Load history on mount and refresh every 10 seconds
   useEffect(() => {
-    if (!user) {
-      navigate('/login');
-      return;
-    }
     fetchHistory();
-    const interval = setInterval(fetchHistory, 15000);
-    return () => clearInterval(interval);
-  }, [user, navigate]);
+    const historyInterval = setInterval(fetchHistory, 10000);
+    return () => clearInterval(historyInterval);
+  }, []);
 
-  // Анимация ракеты
-  const animateRocket = (crashPoint) => {
-    startTimeRef.current = Date.now();
-    setCurrentMult(1.0);
+  // Start game loop ONCE
+  useEffect(() => {
+    if (!isGameRunningRef.current) {
+      isGameRunningRef.current = true;
+      startGameLoop();
+    }
+    
+    // Cleanup on unmount
+    return () => {
+      isGameRunningRef.current = false;
+      if (gameLoopRef.current) clearTimeout(gameLoopRef.current);
+      if (animationRef.current) cancelAnimationFrame(animationRef.current);
+    };
+  }, []);
+
+  const startGameLoop = () => {
+    if (!isGameRunningRef.current) return;
+    
+    // Phase 1: Waiting
+    setGamePhase('waiting');
+    setCountdown(3);
     setCrashed(false);
-    setGameActive(true);
+    setCurrentMult(1.0);
+    setResult(null);
+    setBetId(null);
+    
+    let time = 3;
+    const waitInterval = setInterval(() => {
+      time--;
+      setCountdown(time);
+      if (time <= 0) {
+        clearInterval(waitInterval);
+        startBettingPhase();
+      }
+    }, 1000);
+    
+    gameLoopRef.current = waitInterval;
+  };
+
+  const startBettingPhase = () => {
+    if (!isGameRunningRef.current) return;
+    
+    setGamePhase('betting');
+    setCountdown(5);
+    
+    let time = 5;
+    const bettingInterval = setInterval(() => {
+      time--;
+      setCountdown(time);
+      if (time <= 0) {
+        clearInterval(bettingInterval);
+        startFlightPhase();
+      }
+    }, 1000);
+    
+    gameLoopRef.current = bettingInterval;
+  };
+
+  const startFlightPhase = () => {
+    if (!isGameRunningRef.current) return;
+    
+    setGamePhase('flying');
+    setCrashed(false);
+    
+    // Generate crash point (same as server logic)
+    const r = Math.random();
+    let crashPoint;
+    if (r < 0.99) {
+      crashPoint = 0.99 / (1 - r);
+    } else {
+      crashPoint = Math.random() * 900 + 100;
+    }
+    crashPoint = Math.min(crashPoint, 1000);
+    const variation = 0.8 + Math.random() * 0.4;
+    const finalCrash = parseFloat((crashPoint * variation).toFixed(2));
+    
+    let startTime = Date.now();
+    let hasProcessedResult = false;
     
     const animate = () => {
-      if (!startTimeRef.current) return;
-      
-      const elapsed = (Date.now() - startTimeRef.current) / 1000;
-      // Формула роста: экспоненциальный рост
-      const mult = Math.exp(0.18 * elapsed);
-      const newMult = parseFloat(mult.toFixed(2));
-      
-      // Проверяем достигнут ли auto_cashout
-      if (result && !hasWon && newMult >= autoCashout && autoCashout <= crashPoint) {
-        setHasWon(true);
-        setCurrentMult(autoCashout);
-        toast.success(`Выигрыш! x${autoCashout} = ${result.win}₽`);
-      }
-      
-      // Проверяем краш
-      if (newMult >= crashPoint) {
-        setCurrentMult(crashPoint);
-        setCrashed(true);
-        setGameActive(false);
-        startTimeRef.current = null;
-        
-        // Показываем результат
-        if (result) {
-          if (result.status === 'lose') {
-            toast.error(`Краш на x${crashPoint}! Вы проиграли ${bet}₽`);
-          }
+      if (!isGameRunningRef.current || crashed) {
+        if (animationRef.current) {
+          cancelAnimationFrame(animationRef.current);
+          animationRef.current = null;
         }
-        
-        // Сохраняем в историю
-        api.post('/games/crash/round-complete', { crash_point: crashPoint })
-          .catch(e => console.error('Failed to save round:', e));
-        
-        setTimeout(() => {
-          fetchHistory();
-          setResult(null);
-          setHasWon(false);
-        }, 2000);
-        
         return;
       }
       
-      setCurrentMult(newMult);
-      animationRef.current = requestAnimationFrame(animate);
+      const elapsed = (Date.now() - startTime) / 1000;
+      const mult = Math.exp(0.18 * elapsed);
+      const newMult = parseFloat(mult.toFixed(2));
+      
+      if (newMult >= finalCrash) {
+        // CRASH! Stop immediately
+        setCurrentMult(finalCrash);
+        setCrashed(true);
+        setGamePhase('crashed');
+        
+        // Cancel animation immediately
+        if (animationRef.current) {
+          cancelAnimationFrame(animationRef.current);
+          animationRef.current = null;
+        }
+        
+        // Save crash point to DB for history (no await, fire and forget)
+        api.post('/games/crash/round-complete', { crash_point: finalCrash })
+          .catch(e => console.error('Failed to save round:', e));
+        
+        // Process result if player has bet
+        if (betId && !hasProcessedResult) {
+          hasProcessedResult = true;
+          checkResult(finalCrash);
+        }
+        
+        // Refresh history from DB after small delay
+        setTimeout(() => fetchHistory(), 500);
+        
+        // Wait 4 seconds then start new round
+        gameLoopRef.current = setTimeout(() => {
+          if (isGameRunningRef.current) {
+            startGameLoop();
+          }
+        }, 4000);
+      } else {
+        setCurrentMult(newMult);
+        animationRef.current = requestAnimationFrame(animate);
+      }
     };
     
     animationRef.current = requestAnimationFrame(animate);
   };
 
-  // Сделать ставку
   const placeBet = async () => {
-    if (loading || gameActive) return;
-    if (bet < 1 || bet > user.balance) {
-      toast.error('Недостаточно средств');
-      return;
-    }
-    if (autoCashout < 1.01 || autoCashout > 1000) {
-      toast.error('Множитель должен быть от 1.01 до 1000');
-      return;
-    }
+    if (!user) return navigate('/login');
+    if (user.balance < bet) return toast.error('Недостаточно средств');
+    if (gamePhase !== 'betting') return toast.error('Дождитесь следующего раунда');
     
     setLoading(true);
-    setResult(null);
-    setHasWon(false);
     
     try {
-      const res = await api.post('/games/crash/bet', { 
-        bet: parseFloat(bet), 
-        auto_cashout: parseFloat(autoCashout) 
-      });
-      
+      const res = await api.post('/games/crash/bet', { bet, auto_cashout: autoCashout });
       if (res.data.success) {
-        // Обновляем баланс
-        updateBalance(res.data.balance);
-        
-        // Сохраняем результат
-        setResult(res.data);
-        setServerCrashPoint(res.data.crash_point);
-        
-        // Запускаем анимацию ракеты
-        animateRocket(res.data.crash_point);
+        setBetId(res.data.bet_id);
+        updateBalance(user.balance - bet);
+        toast.success('Ставка принята!');
       }
     } catch (e) {
-      toast.error(e.response?.data?.detail || 'Ошибка при размещении ставки');
+      toast.error(e.response?.data?.detail || 'Ошибка');
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
-  // Cleanup при размонтировании
-  useEffect(() => {
-    return () => {
-      if (animationRef.current) {
-        cancelAnimationFrame(animationRef.current);
+  const checkResult = async (finalMult) => {
+    if (!betId) return;
+    
+    try {
+      const res = await api.post(`/games/crash/result/${betId}`, { final_multiplier: finalMult });
+      if (res.data.success) {
+        updateBalance(res.data.balance);
+        setResult({
+          status: res.data.status,
+          crashPoint: res.data.crash_point,
+          win: res.data.win
+        });
+        
+        if (res.data.status === 'win') {
+          toast.success(`💰 Выигрыш: +${res.data.win.toFixed(2)}₽ (x${autoCashout})`);
+        } else {
+          toast.error(`💥 Краш на x${res.data.crash_point}!`);
+        }
       }
-      startTimeRef.current = null;
-    };
-  }, []);
-
-  const getMultColor = () => {
-    if (crashed) return '#ef4444';
-    if (hasWon) return '#10b981';
-    if (currentMult >= autoCashout * 0.9) return '#f59e0b';
-    return '#10b981';
+    } catch (e) {
+      console.error('Failed to get result:', e);
+    }
   };
 
   return (
     <div className="page game-page crash-page" data-testid="crash-page">
-      <div className="game-container">
-        <div className="game-header">
-          <h2><i className="fa-solid fa-rocket"></i> Crash</h2>
-          <p className="game-desc">Успей забрать до краша!</p>
-        </div>
-
-        {/* График/Визуализация */}
-        <div className="crash-display">
-          <div className={`crash-canvas ${crashed ? 'crashed' : ''} ${gameActive ? 'active' : ''}`}>
-            {/* Множитель */}
-            <div className="crash-multiplier" style={{ color: getMultColor() }}>
-              {crashed ? `CRASHED @ ${serverCrashPoint}x` : `${currentMult.toFixed(2)}x`}
-            </div>
-            
-            {/* Ракета */}
-            <div className={`rocket-icon ${gameActive ? 'flying' : ''} ${crashed ? 'exploded' : ''}`}>
-              <i className="fa-solid fa-rocket"></i>
-            </div>
-            
-            {/* Индикатор auto-cashout */}
-            {gameActive && !crashed && (
-              <div className="auto-cashout-indicator" style={{ 
-                opacity: currentMult >= autoCashout * 0.8 ? 1 : 0.5 
-              }}>
-                <i className="fa-solid fa-bullseye"></i> Цель: {autoCashout}x
-              </div>
-            )}
-            
-            {/* Статус выигрыша */}
-            {hasWon && !crashed && (
-              <div className="win-indicator">
-                <i className="fa-solid fa-check-circle"></i> Выиграно!
-              </div>
-            )}
+      <div className="crash-container-new">
+        {/* History bar - REAL from DB */}
+        <div className="crash-history-bar" data-testid="crash-history">
+          <div className="history-label">
+            <i className="fa-solid fa-clock-rotate-left"></i>
+            <span>История раундов</span>
           </div>
-        </div>
-
-        {/* Панель управления */}
-        <div className="game-controls">
-          <div className="controls-row">
-            <div className="control-group">
-              <label>Ставка (₽)</label>
-              <input
-                type="number"
-                value={bet}
-                onChange={(e) => setBet(Math.max(1, parseFloat(e.target.value) || 1))}
-                disabled={loading || gameActive}
-                data-testid="crash-bet-input"
-              />
-              <div className="quick-bets">
-                <button onClick={() => setBet(10)} disabled={loading || gameActive}>10</button>
-                <button onClick={() => setBet(100)} disabled={loading || gameActive}>100</button>
-                <button onClick={() => setBet(500)} disabled={loading || gameActive}>500</button>
-                <button onClick={() => setBet(1000)} disabled={loading || gameActive}>1K</button>
-              </div>
-            </div>
-            
-            <div className="control-group">
-              <label>Авто-вывод (x)</label>
-              <input
-                type="number"
-                step="0.1"
-                value={autoCashout}
-                onChange={(e) => setAutoCashout(Math.max(1.01, parseFloat(e.target.value) || 2))}
-                disabled={loading || gameActive}
-                data-testid="crash-cashout-input"
-              />
-              <div className="quick-bets">
-                <button onClick={() => setAutoCashout(1.5)} disabled={loading || gameActive}>1.5x</button>
-                <button onClick={() => setAutoCashout(2)} disabled={loading || gameActive}>2x</button>
-                <button onClick={() => setAutoCashout(5)} disabled={loading || gameActive}>5x</button>
-                <button onClick={() => setAutoCashout(10)} disabled={loading || gameActive}>10x</button>
-              </div>
-            </div>
-          </div>
-
-          <button 
-            className="btn-play crash-bet-btn" 
-            onClick={placeBet}
-            disabled={loading || gameActive}
-            data-testid="crash-bet-button"
-          >
-            {loading ? 'Ставка...' : gameActive ? 'Игра идёт...' : `Поставить ${bet}₽`}
-          </button>
-        </div>
-
-        {/* История */}
-        <div className="crash-history">
-          <h3><i className="fa-solid fa-history"></i> История крашей</h3>
           <div className="history-items">
-            {history.map((h, i) => {
-              const mult = h.multiplier || h.crash_point || 1.0;
-              const colorClass = mult >= 10 ? 'legendary' : mult >= 5 ? 'epic' : mult >= 2 ? 'rare' : 'common';
-              return (
-                <div key={i} className={`history-item ${colorClass}`} data-testid={`crash-history-${i}`}>
-                  {mult.toFixed(2)}x
+            {history.map((h, i) => (
+              <div key={`${h.multiplier}-${i}`} className={`history-multiplier ${h.multiplier < 2 ? 'red' : h.multiplier >= 10 ? 'gold' : 'green'}`}>
+                {h.multiplier.toFixed(2)}x
+              </div>
+            ))}
+          </div>
+        </div>
+        
+        {/* Main game area */}
+        <div className="crash-game-area">
+          <div className="crash-display-card" data-testid="crash-board">
+            {gamePhase === 'waiting' ? (
+              <div className="crash-waiting-state">
+                <div className="waiting-icon">
+                  <i className="fa-solid fa-hourglass-half"></i>
                 </div>
-              );
-            })}
+                <h2>Ожидание</h2>
+                <div className="countdown-display">{countdown}</div>
+                <p>Подготовка раунда</p>
+              </div>
+            ) : gamePhase === 'betting' ? (
+              <div className="crash-waiting-state">
+                <div className="waiting-icon">
+                  <i className="fa-solid fa-hand-holding-dollar"></i>
+                </div>
+                <h2>Приём ставок</h2>
+                <div className="countdown-display">{countdown}</div>
+                <p>Успей поставить!</p>
+              </div>
+            ) : (
+              <div className="crash-active-state">
+                <div className={`multiplier-big ${crashed ? 'crashed' : 'flying'}`}>
+                  {currentMult.toFixed(2)}x
+                </div>
+                <div className={`status-indicator ${crashed ? 'crashed' : 'flying'}`}>
+                  {crashed ? (
+                    <>
+                      <i className="fa-solid fa-bomb"></i>
+                      <span>КРАШ!</span>
+                    </>
+                  ) : (
+                    <>
+                      <i className="fa-solid fa-rocket"></i>
+                      <span>Летим...</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+          
+          {/* Controls */}
+          <div className="crash-controls-card">
+            <div className="control-row">
+              <div className="control-group">
+                <label><i className="fa-solid fa-coins"></i> Ставка</label>
+                <div className="bet-input-wrapper">
+                  <button onClick={() => setBet(Math.max(1, bet / 2))} disabled={gamePhase !== 'betting'} className="bet-modifier">½</button>
+                  <input 
+                    type="number" 
+                    value={bet} 
+                    onChange={(e) => setBet(Math.max(1, parseFloat(e.target.value) || 1))} 
+                    disabled={gamePhase !== 'betting'}
+                    className="bet-input"
+                  />
+                  <span className="currency">₽</span>
+                  <button onClick={() => setBet(Math.min(user?.balance || 10000, bet * 2))} disabled={gamePhase !== 'betting'} className="bet-modifier">×2</button>
+                </div>
+              </div>
+            </div>
+            
+            <div className="control-row">
+              <div className="control-group full-width">
+                <label>
+                  <i className="fa-solid fa-chart-line"></i> Автовывод
+                  <span className="autocashout-value">{autoCashout.toFixed(1)}x</span>
+                </label>
+                <input
+                  type="range"
+                  min="1.1"
+                  max="10"
+                  step="0.1"
+                  value={autoCashout}
+                  onChange={(e) => setAutoCashout(parseFloat(e.target.value))}
+                  disabled={gamePhase !== 'betting'}
+                  className="cashout-slider"
+                />
+                <div className="quick-cashout">
+                  {[1.5, 2, 3, 5, 10].map(x => (
+                    <button
+                      key={x}
+                      onClick={() => setAutoCashout(x)}
+                      disabled={gamePhase !== 'betting'}
+                      className={`quick-btn ${autoCashout === x ? 'active' : ''}`}
+                    >
+                      {x}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            
+            {result && (
+              <div className={`game-result ${result.status}`}>
+                <i className={`fa-solid ${result.status === 'win' ? 'fa-trophy' : 'fa-xmark'}`}></i>
+                <span>
+                  {result.status === 'win' 
+                    ? `Выигрыш ${result.win.toFixed(2)}₽ (${autoCashout}x)` 
+                    : `Краш на ${result.crashPoint}x`}
+                </span>
+              </div>
+            )}
+            
+            {gamePhase === 'betting' && !betId ? (
+              <button className="play-button" onClick={placeBet} disabled={loading || !user} data-testid="crash-play-btn">
+                {loading ? (
+                  <><i className="fa-solid fa-spinner fa-spin"></i> Обработка...</>
+                ) : (
+                  <>
+                    <i className="fa-solid fa-play"></i>
+                    Поставить {bet}₽
+                  </>
+                )}
+              </button>
+            ) : (
+              <button className="play-button waiting" disabled data-testid="crash-play-btn">
+                {gamePhase === 'waiting' ? (
+                  <><i className="fa-solid fa-clock"></i> Ожидание...</>
+                ) : gamePhase === 'crashed' ? (
+                  <><i className="fa-solid fa-hourglass"></i> Следующий раунд...</>
+                ) : betId ? (
+                  <><i className="fa-solid fa-check-circle"></i> Ставка принята</>
+                ) : (
+                  <><i className="fa-solid fa-rocket"></i> Игра идёт...</>
+                )}
+              </button>
+            )}
           </div>
         </div>
       </div>
     </div>
   );
 };
-const X100Game = () => {
-  const { user, updateBalance } = useAuth();
-  const navigate = useNavigate();
-  const [bet, setBet] = useState(10);
-  const [selectedCoef, setSelectedCoef] = useState(2);
-  const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState(null);
-  const [spinning, setSpinning] = useState(false);
-  const [rotation, setRotation] = useState(0);
-  const [spinCount, setSpinCount] = useState(0);
 
-  const coefficients = [2, 3, 10, 15, 20, 100];
-  const colors = { 
-    2: '#4ade80',   // Green
-    3: '#60a5fa',   // Blue  
-    10: '#f472b6',  // Pink
-    15: '#fbbf24',  // Yellow/Gold
-    20: '#a78bfa',  // Purple
-    100: '#ef4444'  // Red (Jackpot)
-  };
-
-  // Exact wheel positions matching backend X100_WHEEL
-  const wheelData = [
-    2, 3, 2, 15, 2, 3, 2, 20, 2, 15, 2, 3, 2, 3, 2, 15, 2, 3, 10, 3, 2, 10, 2, 3, 2,
-    100, // Position 25 - Jackpot
-    2, 3, 2, 10, 2, 3, 2, 3, 2, 15, 2, 3, 2, 3, 2, 20, 2, 3, 2, 10, 2, 3, 2, 10,
-    2, 3, 2, 15, 2, 3, 2, 3, 2, 10, 20, 3, 2, 3, 2, 15, 2, 10, 2, 3, 2, 20, 2, 3, 2,
-    15, 2, 3, 2, 10, 2, 3, 2, 3, 2, 10, 2, 3, 2, 3, 2, 10, 2, 3, 2, 3, 2, 3, 2
-  ];
-
-  const totalSegments = wheelData.length;
-  const segmentAngle = 360 / totalSegments;
-
-  const play = async () => {
-    if (!user) return navigate('/login');
-    if (user.balance < bet) return toast.error('Недостаточно средств');
-    
-    setLoading(true);
-    setSpinning(true);
-    setResult(null);
-    
-    try {
-      const res = await api.post('/games/x100/play', { bet, coef: selectedCoef });
-      
-      if (res.data.success) {
-        const position = res.data.position;
-        
-        // Calculate the exact rotation needed
-        // Pointer is at TOP (12 o'clock position)
-        // Segment 0 starts at TOP and goes clockwise
-        // To land on segment N, we rotate the wheel so segment N is at TOP
-        // Rotation is clockwise, so we need: -(position * segmentAngle) - segmentAngle/2
-        // The -segmentAngle/2 centers the pointer in the middle of the segment
-        
-        const fullRotations = 360 * (5 + spinCount); // Multiple full rotations for effect
-        const targetAngle = position * segmentAngle + segmentAngle / 2;
-        const finalRotation = fullRotations + (360 - targetAngle);
-        
-        setRotation(finalRotation);
-        setSpinCount(prev => prev + 1);
-        
-        setTimeout(() => {
-          setSpinning(false);
-          setResult(res.data);
-          updateBalance(res.data.balance);
-          
-          if (res.data.status === 'win') {
-            toast.success(`🎉 Победа! +${res.data.win?.toFixed(2)}₽ (x${res.data.result_coef})`);
-          } else {
-            toast.error(`Выпало x${res.data.result_coef}. Вы выбрали x${selectedCoef}`);
-          }
-          setLoading(false);
-        }, 4000);
-      }
-    } catch (e) {
-      setSpinning(false);
-      toast.error(e.response?.data?.detail || 'Ошибка');
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div className="page game-page x100-page" data-testid="x100-page">
-      <div className="game-container">
-        <div className="game-board x100-board" data-testid="x100-board">
-          <div className="x100-wheel-container">
-            {/* SVG Wheel - segments start from top (12 o'clock) and go clockwise */}
-            <svg 
-              viewBox="0 0 200 200" 
-              className="x100-wheel-svg"
-              style={{ 
-                transform: `rotate(${rotation}deg)`,
-                transition: spinning ? 'transform 4s cubic-bezier(0.17, 0.67, 0.12, 0.99)' : 'none'
-              }}
-            >
-              {wheelData.map((coef, i) => {
-                // Each segment spans segmentAngle degrees
-                // Start from -90 so first segment is at top (12 o'clock)
-                const startAngle = (i * segmentAngle) - 90;
-                const endAngle = ((i + 1) * segmentAngle) - 90;
-                const startRad = startAngle * Math.PI / 180;
-                const endRad = endAngle * Math.PI / 180;
-                const x1 = 100 + 95 * Math.cos(startRad);
-                const y1 = 100 + 95 * Math.sin(startRad);
-                const x2 = 100 + 95 * Math.cos(endRad);
-                const y2 = 100 + 95 * Math.sin(endRad);
-                
-                return (
-                  <path
                     key={i}
                     d={`M 100 100 L ${x1} ${y1} A 95 95 0 0 1 ${x2} ${y2} Z`}
                     fill={colors[coef]}
