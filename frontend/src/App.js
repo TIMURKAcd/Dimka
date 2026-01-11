@@ -2146,14 +2146,21 @@ const CrashGame = () => {
       if (res.data.success) {
         setBetId(res.data.bet_id);
         
-        // ✅ Обновляем баланс ТИХО из ответа сервера (уже с выигрышем если есть)
+        // ✅ Обновляем баланс из ответа сервера
         updateBalance(res.data.balance);
         
-        // НЕ показываем результат сразу! Только подтверждаем ставку
-        toast.success('Ставка принята! Смотрите полёт...');
+        // ✅ ДОПОЛНИТЕЛЬНО: Запрашиваем актуального пользователя для точности
+        try {
+          const meRes = await api.get('/auth/me');
+          if (meRes.data.success) {
+            updateBalance(meRes.data.user.balance);
+          }
+        } catch (e) {
+          console.error('Failed to refresh user:', e);
+        }
         
-        // Сохраняем данные для показа результата позже (когда ракета достигнет цели)
-        // Но НЕ устанавливаем result, чтобы checkResult мог обработать
+        // Только подтверждаем ставку, БЕЗ результата
+        toast.success('Ставка принята! Смотрите полёт...');
       }
     } catch (e) {
       toast.error(e.response?.data?.detail || 'Ошибка');
