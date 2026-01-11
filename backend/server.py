@@ -1165,8 +1165,14 @@ async def ref_withdraw(user: dict = Depends(get_current_user)):
     # Demo users cannot withdraw referral income
     if user.get("is_demo"):
         raise HTTPException(status_code=403, detail="Реферальная система недоступна в демо-режиме. Авторизуйтесь через Telegram.")
-    if user["income"] < 10:
-        raise HTTPException(status_code=400, detail="Минимум для вывода - 10 рублей")
+    
+    # Check if user has deposit this month
+    has_deposit = await check_user_has_deposit_this_month(user["id"])
+    if not has_deposit:
+        raise HTTPException(status_code=400, detail="Для вывода бонусов необходим хотя бы один депозит за текущий месяц (минимум 150₽)")
+    
+    if user["income"] < 150:
+        raise HTTPException(status_code=400, detail="Минимум для вывода - 150 рублей")
     income = user["income"]
     await db.users.update_one({"id": user["id"]}, {"$inc": {"balance": income}, "$set": {"income": 0}})
     user_data = await db.users.find_one({"id": user["id"]}, {"_id": 0})
