@@ -2145,8 +2145,20 @@ const CrashGame = () => {
       const res = await api.post('/games/crash/bet', { bet, auto_cashout: autoCashout });
       if (res.data.success) {
         setBetId(res.data.bet_id);
-        updateBalance(user.balance - bet);
-        toast.success('Ставка принята!');
+        // ✅ Обновляем баланс из ответа сервера (уже с выигрышем если есть)
+        updateBalance(res.data.balance);
+        
+        // Показываем результат сразу если выигрыш
+        if (res.data.status === 'win') {
+          toast.success(`Выигрыш! ${res.data.win}₽ (x${autoCashout})`);
+          setResult({
+            status: 'win',
+            crashPoint: res.data.crash_point,
+            win: res.data.win
+          });
+        } else {
+          toast.success('Ставка принята!');
+        }
       }
     } catch (e) {
       toast.error(e.response?.data?.detail || 'Ошибка');
