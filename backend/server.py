@@ -1758,19 +1758,19 @@ async def payment_history(user: dict = Depends(get_current_user)):
 async def create_withdraw(request: Request, user: dict = Depends(get_current_user), _=rate_limit("payment")):
     data = await request.json()
     settings = await get_settings()
-    min_withdraw = settings.get("min_withdraw", 100)
-    amount = float(data.get("amount", 100))
+    min_withdraw = settings.get("min_withdraw", 150)
+    amount = float(data.get("amount", 150))
     
     # Demo users cannot withdraw
     if user.get("is_demo"):
         raise HTTPException(status_code=403, detail="Вывод недоступен в демо-режиме. Авторизуйтесь через Telegram для вывода средств.")
     
     if amount < min_withdraw:
-        raise HTTPException(status_code=400, detail=f"Минимальная сумма вывода: {min_withdraw}")
+        raise HTTPException(status_code=400, detail=f"Минимальная сумма вывода: {min_withdraw}₽")
     if user["balance"] < amount:
         raise HTTPException(status_code=400, detail="Недостаточно средств")
     if user["wager"] > 0:
-        raise HTTPException(status_code=400, detail=f"Необходимо отыграть вейджер: {user['wager']:.2f}")
+        raise HTTPException(status_code=400, detail=f"Необходимо отыграть вейджер: {user['wager']:.2f}₽")
     
     await db.users.update_one({"id": user["id"]}, {"$inc": {"balance": -amount}})
     
