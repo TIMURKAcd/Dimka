@@ -286,7 +286,8 @@ const Home = () => {
     { id: 'bubbles', name: 'Bubbles', icon: 'fa-circle', desc: 'Поймай свой множитель!', color: '#8b5cf6' },
     { id: 'wheel', name: 'Wheel', icon: 'fa-dharmachakra', desc: 'Крути колесо фортуны!', color: '#f59e0b' },
     { id: 'crash', name: 'Crash', icon: 'fa-rocket', desc: 'Успей забрать до краша!', color: '#ef4444' },
-    { id: 'x100', name: 'X100', icon: 'fa-circle-notch', desc: 'Поймай x100 множитель!', color: '#ec4899' }
+    { id: 'x100', name: 'X100', icon: 'fa-circle-notch', desc: 'Поймай x100 множитель!', color: '#ec4899' },
+    { id: 'slots', name: 'Слоты', icon: 'fa-slot-machine', desc: 'Скоро будут доступны!', color: '#6366f1', comingSoon: true }
   ];
 
   return (
