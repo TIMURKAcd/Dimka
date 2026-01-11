@@ -705,13 +705,12 @@ async def wheel_play(request: Request, user: dict = Depends(get_current_user), _
 
 @api_router.post("/games/crash/bet")
 async def crash_bet(request: Request, user: dict = Depends(get_current_user)):
-    """Place a bet for crash game with server-side crash point"""
+    """Place a bet for crash game - manual cashout"""
     data = await request.json()
     if user.get("is_ban"):
         raise HTTPException(status_code=403, detail="Ваш аккаунт заблокирован")
     
     bet = min(float(data.get("bet", 10)), user["balance"], 10000)
-    auto_cashout = float(data.get("auto_cashout", 2.0))
     
     if bet < 1:
         raise HTTPException(status_code=400, detail="Недостаточно средств")
@@ -724,8 +723,6 @@ async def crash_bet(request: Request, user: dict = Depends(get_current_user)):
     
     # Generate crash point using House Edge formula
     r = random.random()
-    # Exponential distribution: crash_point = 0.99 / (1 - r)
-    # This creates realistic distribution: most crashes < 2x, rare high multipliers
     if r < 0.99:
         crash_point = 0.99 / (1 - r)
     else:
@@ -733,50 +730,16 @@ async def crash_bet(request: Request, user: dict = Depends(get_current_user)):
     
     crash_point = round(min(crash_point, 1000), 2)
     
-    # Apply RTP system
-    if not user.get("is_youtuber") and not should_player_win(rtp, user, auto_cashout, "crash"):
-        # Force crash before auto_cashout
-        if auto_cashout <= 1.5:
-            crash_point = round(random.uniform(1.0, max(1.01, auto_cashout - 0.05)), 2)
-        else:
-            crash_point = round(random.uniform(1.0, max(1.2, auto_cashout - 0.2)), 2)
-    
-    # Save bet to history - IMMEDIATELY determine result and give money if won
+    # Save bet with pending status
     crash_bet_id = str(uuid.uuid4())
-    is_win = crash_point >= auto_cashout
-    
-    if is_win:
-        # INSTANTLY credit money to balance when player wins
-        win = round_money(bet * auto_cashout)
-        await db.users.update_one({"id": user["id"]}, {"$inc": {"balance": win}})
-        await update_bank("crash", "win", win - bet, user)
-        
-        # Add to bets history
-        await db.bets.insert_one({
-            "id": str(uuid.uuid4()),
-            "user_id": user["id"],
-            "user_name": user["name"],
-            "game": "crash",
-            "bet": bet,
-            "multiplier": auto_cashout,
-            "win": win,
-            "created_at": datetime.now(timezone.utc).isoformat()
-        })
-        status = "win"
-    else:
-        win = 0
-        status = "lose"
-        await update_bank("crash", "lose", bet, user)
-        await calculate_raceback(user["id"], bet)
-    
     await db.crash_bets.insert_one({
         "id": crash_bet_id,
         "user_id": user["id"],
         "bet": bet,
-        "auto_cashout": auto_cashout,
         "crash_point": crash_point,
-        "status": status,
-        "win": win,
+        "status": "active",  # active, cashed_out, crashed
+        "cashed_out_at": None,
+        "win": 0,
         "created_at": datetime.now(timezone.utc).isoformat()
     })
     
@@ -786,18 +749,98 @@ async def crash_bet(request: Request, user: dict = Depends(get_current_user)):
     return {
         "success": True,
         "bet_id": crash_bet_id,
-        "crash_point": crash_point,
-        "auto_cashout": auto_cashout,
-        "status": status,
+        "crash_point": crash_point,  # Send to frontend for game logic
+        "balance": user_data["balance"],
+        "message": "Ставка принята! Нажмите 'Забрать' во время полёта"
+    }
+
+@api_router.post("/games/crash/cashout/{bet_id}")
+async def crash_cashout(bet_id: str, request: Request, user: dict = Depends(get_current_user)):
+    """Manual cashout - player clicks button during flight"""
+    data = await request.json()
+    cashout_multiplier = float(data.get("multiplier", 1.0))
+    
+    # Find bet
+    crash_bet = await db.crash_bets.find_one({"id": bet_id, "user_id": user["id"]}, {"_id": 0})
+    if not crash_bet:
+        raise HTTPException(status_code=404, detail="Ставка не найдена")
+    
+    if crash_bet["status"] != "active":
+        raise HTTPException(status_code=400, detail="Ставка уже завершена")
+    
+    # Check if player cashed out before crash
+    if cashout_multiplier >= crash_bet["crash_point"]:
+        # Too late! Crashed
+        await db.crash_bets.update_one(
+            {"id": bet_id},
+            {"$set": {"status": "crashed", "win": 0}}
+        )
+        await update_bank("crash", "lose", crash_bet["bet"], user)
+        await calculate_raceback(user["id"], crash_bet["bet"])
+        
+        user_data = await db.users.find_one({"id": user["id"]}, {"_id": 0, "balance": 1})
+        return {
+            "success": False,
+            "message": "Слишком поздно! Краш!",
+            "status": "crashed",
+            "balance": user_data["balance"]
+        }
+    
+    # Success! Player cashed out in time
+    win = round_money(crash_bet["bet"] * cashout_multiplier)
+    await db.users.update_one({"id": user["id"]}, {"$inc": {"balance": win}})
+    await update_bank("crash", "win", win - crash_bet["bet"], user)
+    
+    # Update bet status
+    await db.crash_bets.update_one(
+        {"id": bet_id},
+        {"$set": {
+            "status": "cashed_out",
+            "cashed_out_at": cashout_multiplier,
+            "win": win
+        }}
+    )
+    
+    # Add to bets history
+    await db.bets.insert_one({
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "user_name": user["name"],
+        "game": "crash",
+        "bet": crash_bet["bet"],
+        "multiplier": cashout_multiplier,
+        "win": win,
+        "created_at": datetime.now(timezone.utc).isoformat()
+    })
+    
+    user_data = await db.users.find_one({"id": user["id"]}, {"_id": 0, "balance": 1})
+    
+    return {
+        "success": True,
+        "status": "cashed_out",
+        "multiplier": cashout_multiplier,
         "win": win,
         "balance": user_data["balance"],
-        "message": "Ставка принята! Смотрите анимацию..."
+        "message": f"Выигрыш: {win}₽ (x{cashout_multiplier})"
     }
 
 @api_router.post("/games/crash/result/{bet_id}")
 async def get_crash_result(bet_id: str, request: Request, user: dict = Depends(get_current_user)):
-    """Get crash result - now just returns the already calculated result"""
+    """Get crash result after game ends"""
     crash_bet = await db.crash_bets.find_one({"id": bet_id, "user_id": user["id"]}, {"_id": 0})
+    if not crash_bet:
+        raise HTTPException(status_code=404, detail="Ставка не найдена")
+    
+    user_data = await db.users.find_one({"id": user["id"]}, {"_id": 0, "balance": 1})
+    
+    return {
+        "success": True,
+        "status": crash_bet["status"],
+        "crash_point": crash_bet["crash_point"],
+        "cashed_out_at": crash_bet.get("cashed_out_at"),
+        "win": crash_bet.get("win", 0),
+        "balance": user_data["balance"]
+    }
     if not crash_bet:
         raise HTTPException(status_code=404, detail="Ставка не найдена")
     
