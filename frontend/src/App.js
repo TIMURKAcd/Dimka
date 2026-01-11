@@ -2092,7 +2092,7 @@ const CrashGame = () => {
       }
       
       const elapsed = (Date.now() - startTime) / 1000;
-      const mult = Math.exp(0.18 * elapsed);
+      const mult = Math.exp(0.10 * elapsed);  // Замедленная скорость (было 0.18)
       const newMult = parseFloat(mult.toFixed(2));
       
       if (newMult >= finalCrash) {
