@@ -2175,7 +2175,20 @@ const CrashGame = () => {
     try {
       const res = await api.post(`/games/crash/result/${betId}`, { final_multiplier: finalMult });
       if (res.data.success) {
-        // Баланс уже обновлен в placeBet, просто показываем результат
+        // ✅ Обновляем баланс из результата
+        updateBalance(res.data.balance);
+        
+        // ✅ ДОПОЛНИТЕЛЬНО: Запрашиваем актуального пользователя для точности
+        try {
+          const meRes = await api.get('/auth/me');
+          if (meRes.data.success) {
+            updateBalance(meRes.data.user.balance);
+          }
+        } catch (e) {
+          console.error('Failed to refresh user:', e);
+        }
+        
+        // Показываем результат
         setResult({
           status: res.data.status,
           crashPoint: res.data.crash_point,
