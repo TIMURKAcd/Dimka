@@ -1285,6 +1285,11 @@ async def claim_daily_bonus(user: dict = Depends(get_current_user)):
     if user.get("is_demo"):
         raise HTTPException(status_code=403, detail="Ежедневный бонус недоступен в демо-режиме. Авторизуйтесь через Telegram.")
     
+    # Check if user has deposit this month
+    has_deposit = await check_user_has_deposit_this_month(user["id"])
+    if not has_deposit:
+        raise HTTPException(status_code=400, detail="Для получения ежедневного бонуса необходим хотя бы один депозит за текущий месяц (минимум 150₽)")
+    
     last_claim = user.get("last_daily_claim")
     streak = user.get("daily_streak", 0)
     
