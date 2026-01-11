@@ -146,13 +146,26 @@ async def get_settings():
     settings = await db.settings.find_one({"id": "main"}, {"_id": 0})
     if not settings:
         settings = {
-            "id": "main", "raceback_percent": 10, "min_withdraw": 100,
+            "id": "main", "raceback_percent": 10, "min_withdraw": 150, "min_deposit": 150,
             "dice_rtp": 97, "mines_rtp": 97, "bubbles_rtp": 97, "wheel_rtp": 97, 
             "crash_rtp": 97, "x100_rtp": 97, "keno_rtp": 97,
             "dice_bank": 10000, "mines_bank": 10000, "bubbles_bank": 10000, "wheel_bank": 10000
         }
         await db.settings.insert_one(settings)
     return settings
+
+async def check_user_has_deposit_this_month(user_id: str) -> bool:
+    """Check if user has at least one completed deposit in the current month"""
+    now = datetime.now(timezone.utc)
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    
+    deposit = await db.payments.find_one({
+        "user_id": user_id,
+        "status": "completed",
+        "created_at": {"$gte": month_start.isoformat()}
+    })
+    
+    return deposit is not None
 
 async def update_bank(game: str, status: str, amount: float, user: dict):
     if user.get("is_youtuber"):
