@@ -1232,7 +1232,23 @@ const Wallet = () => {
 // Payment Success Page - redirects to home
 const PaymentSuccess = () => {
   const navigate = useNavigate();
-  const [countdown, setCountdown] = useState(3);
+  const { updateBalance } = useAuth();
+  const [countdown, setCountdown] = useState(5);
+  
+  useEffect(() => {
+    // Update user balance when page loads
+    const fetchUser = async () => {
+      try {
+        const res = await api.get('/auth/me');
+        if (res.data.success) {
+          updateBalance(res.data.user.balance);
+        }
+      } catch (e) {
+        console.error('Error updating balance:', e);
+      }
+    };
+    fetchUser();
+  }, [updateBalance]);
   
   useEffect(() => {
     const timer = setInterval(() => {
