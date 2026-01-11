@@ -1483,6 +1483,11 @@ async def claim_achievement(achievement_id: str, user: dict = Depends(get_curren
     if user.get("is_demo"):
         raise HTTPException(status_code=403, detail="Достижения недоступны в демо-режиме.")
     
+    # Check if user has deposit this month
+    has_deposit = await check_user_has_deposit_this_month(user["id"])
+    if not has_deposit:
+        raise HTTPException(status_code=400, detail="Для получения награды за достижение необходим хотя бы один депозит за текущий месяц (минимум 150₽)")
+    
     if achievement_id not in ACHIEVEMENTS:
         raise HTTPException(status_code=404, detail="Достижение не найдено")
     
