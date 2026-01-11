@@ -2333,6 +2333,115 @@ const CrashGame = () => {
   );
 };
 
+const X100Game = () => {
+  const { user, updateBalance } = useAuth();
+  const navigate = useNavigate();
+  const [bet, setBet] = useState(10);
+  const [selectedCoef, setSelectedCoef] = useState(2);
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+  const [spinning, setSpinning] = useState(false);
+  const [rotation, setRotation] = useState(0);
+  const [spinCount, setSpinCount] = useState(0);
+
+  const coefficients = [2, 3, 10, 15, 20, 100];
+  const colors = { 
+    2: '#4ade80',   // Green
+    3: '#60a5fa',   // Blue  
+    10: '#f472b6',  // Pink
+    15: '#fbbf24',  // Yellow/Gold
+    20: '#a78bfa',  // Purple
+    100: '#ef4444'  // Red (Jackpot)
+  };
+
+  // Exact wheel positions matching backend X100_WHEEL
+  const wheelData = [
+    2, 3, 2, 15, 2, 3, 2, 20, 2, 15, 2, 3, 2, 3, 2, 15, 2, 3, 10, 3, 2, 10, 2, 3, 2,
+    100, // Position 25 - Jackpot
+    2, 3, 2, 10, 2, 3, 2, 3, 2, 15, 2, 3, 2, 3, 2, 20, 2, 3, 2, 10, 2, 3, 2, 10,
+    2, 3, 2, 15, 2, 3, 2, 3, 2, 10, 20, 3, 2, 3, 2, 15, 2, 10, 2, 3, 2, 20, 2, 3, 2,
+    15, 2, 3, 2, 10, 2, 3, 2, 3, 2, 10, 2, 3, 2, 3, 2, 10, 2, 3, 2, 3, 2, 3, 2
+  ];
+
+  const totalSegments = wheelData.length;
+  const segmentAngle = 360 / totalSegments;
+
+  const play = async () => {
+    if (!user) return navigate('/login');
+    if (user.balance < bet) return toast.error('Недостаточно средств');
+    
+    setLoading(true);
+    setSpinning(true);
+    setResult(null);
+    
+    try {
+      const res = await api.post('/games/x100/play', { bet, coef: selectedCoef });
+      
+      if (res.data.success) {
+        const position = res.data.position;
+        
+        // Calculate the exact rotation needed
+        // Pointer is at TOP (12 o'clock position)
+        // Segment 0 starts at TOP and goes clockwise
+        // To land on segment N, we rotate the wheel so segment N is at TOP
+        // Rotation is clockwise, so we need: -(position * segmentAngle) - segmentAngle/2
+        // The -segmentAngle/2 centers the pointer in the middle of the segment
+        
+        const fullRotations = 360 * (5 + spinCount); // Multiple full rotations for effect
+        const targetAngle = position * segmentAngle + segmentAngle / 2;
+        const finalRotation = fullRotations + (360 - targetAngle);
+        
+        setRotation(finalRotation);
+        setSpinCount(prev => prev + 1);
+        
+        setTimeout(() => {
+          setSpinning(false);
+          setResult(res.data);
+          updateBalance(res.data.balance);
+          
+          if (res.data.status === 'win') {
+            toast.success(`🎉 Победа! +${res.data.win?.toFixed(2)}₽ (x${res.data.result_coef})`);
+          } else {
+            toast.error(`Выпало x${res.data.result_coef}. Вы выбрали x${selectedCoef}`);
+          }
+          setLoading(false);
+        }, 4000);
+      }
+    } catch (e) {
+      setSpinning(false);
+      toast.error(e.response?.data?.detail || 'Ошибка');
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="page game-page x100-page" data-testid="x100-page">
+      <div className="game-container">
+        <div className="game-board x100-board" data-testid="x100-board">
+          <div className="x100-wheel-container">
+            {/* SVG Wheel - segments start from top (12 o'clock) and go clockwise */}
+            <svg 
+              viewBox="0 0 200 200" 
+              className="x100-wheel-svg"
+              style={{ 
+                transform: `rotate(${rotation}deg)`,
+                transition: spinning ? 'transform 4s cubic-bezier(0.17, 0.67, 0.12, 0.99)' : 'none'
+              }}
+            >
+              {wheelData.map((coef, i) => {
+                // Each segment spans segmentAngle degrees
+                // Start from -90 so first segment is at top (12 o'clock)
+                const startAngle = (i * segmentAngle) - 90;
+                const endAngle = ((i + 1) * segmentAngle) - 90;
+                const startRad = startAngle * Math.PI / 180;
+                const endRad = endAngle * Math.PI / 180;
+                const x1 = 100 + 95 * Math.cos(startRad);
+                const y1 = 100 + 95 * Math.sin(startRad);
+                const x2 = 100 + 95 * Math.cos(endRad);
+                const y2 = 100 + 95 * Math.sin(endRad);
+                
+                return (
+                  <path
                     key={i}
                     d={`M 100 100 L ${x1} ${y1} A 95 95 0 0 1 ${x2} ${y2} Z`}
                     fill={colors[coef]}
