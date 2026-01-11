@@ -2081,7 +2081,6 @@ const CrashGame = () => {
     
     let startTime = Date.now();
     let hasProcessedResult = false;
-    let hasReachedAutoCashout = false;
     
     const animate = () => {
       if (!isGameRunningRef.current || crashed) {
@@ -2095,34 +2094,6 @@ const CrashGame = () => {
       const elapsed = (Date.now() - startTime) / 1000;
       const mult = Math.exp(0.18 * elapsed);
       const newMult = parseFloat(mult.toFixed(2));
-      
-      // ✅ ПРОВЕРЯЕМ: Достигли ли auto_cashout?
-      if (betId && !hasReachedAutoCashout && newMult >= autoCashout) {
-        hasReachedAutoCashout = true;
-        
-        // ✅ МГНОВЕННО обновляем баланс визуально
-        const fetchBalanceNow = async () => {
-          try {
-            const meRes = await api.get('/auth/me');
-            if (meRes.data.success) {
-              updateBalance(meRes.data.user.balance);
-              // Показываем визуальный эффект выигрыша
-              toast.success(`🎯 Достигнут x${autoCashout}! Баланс обновлен!`, {
-                duration: 3000,
-                style: {
-                  background: '#10b981',
-                  color: '#fff',
-                  fontSize: '16px',
-                  fontWeight: 'bold'
-                }
-              });
-            }
-          } catch (e) {
-            console.error('Failed to update balance:', e);
-          }
-        };
-        fetchBalanceNow();
-      }
       
       if (newMult >= finalCrash) {
         // CRASH! Stop immediately
@@ -2140,10 +2111,10 @@ const CrashGame = () => {
         api.post('/games/crash/round-complete', { crash_point: finalCrash })
           .catch(e => console.error('Failed to save round:', e));
         
-        // Process result if player has bet
-        if (betId && !hasProcessedResult) {
+        // Process result if player has bet and didn't cash out
+        if (betId && !hasProcessedResult && !cashedOut) {
           hasProcessedResult = true;
-          checkResult(finalCrash);
+          toast.error(`💥 Краш на x${finalCrash}! Вы проиграли`);
         }
         
         // Refresh history from DB after small delay
